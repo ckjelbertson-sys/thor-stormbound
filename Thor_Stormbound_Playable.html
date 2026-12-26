@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101f2d">
+<title>Thor: Stormbound</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101f2d;color:#fff;font-family:system-ui,Arial;touch-action:none}
+canvas{display:block;width:100vw;height:100vh;image-rendering:pixelated;touch-action:none}
+#hint{position:fixed;top:8px;left:50%;transform:translateX(-50%);font-size:12px;color:#cbd5df;background:#172d3d;padding:5px 10px;border-radius:12px;opacity:.85;pointer-events:none;white-space:nowrap}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas><div id="hint">LEFT: MOVE · HIT · HAMMER · LIGHTNING</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=0,H=0,dpr=1;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+const state={x:W*.5,y:H*.53,hp:5,score:0,enemies:[],bolts:[],hammer:null,light:0,hit:0,joy:{active:false,id:null,x:0,y:0,dx:0,dy:0},keys:{},last:0,spawn:0,gameover:false,won:false};
+function spawn(){let side=Math.floor(Math.random()*4),x=side===0?-25:side===1?W+25:Math.random()*W,y=side===2?-25:side===3?H+25:Math.random()*H;state.enemies.push({x,y,hp:2,speed:35+Math.random()*22,flash:0})}
+for(let i=0;i<5;i++)spawn();
+const controls={};
+function circle(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill()}
+function rect(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h))}
+function text(t,x,y,size=16,color='#fff'){ctx.fillStyle=color;ctx.font=`bold ${size}px system-ui`;ctx.fillText(t,x,y)}
+function draw(){
+ ctx.fillStyle='#102333';ctx.fillRect(0,0,W,H);
+ // tiled arena
+ for(let x=0;x<W;x+=48)for(let y=0;y<H;y+=48){rect(x+1,y+1,45,45,((x/48+y/48)%2===0)?'#183747':'#1b3d4b')}
+ // icy rune stones
+ for(let i=0;i<7;i++){let x=(i*173+65)%W,y=(i*97+90)%H;rect(x,y,18,5,'#345a66');rect(x+6,y-5,5,15,'#345a66')}
+ // foes
+ for(const e of state.enemies){rect(e.x-13,e.y-14,26,28,e.flash>0?'#fff':'#69c4d4');rect(e.x-8,e.y-5,5,5,'#132a38');rect(e.x+3,e.y-5,5,5,'#132a38');rect(e.x-17,e.y+10,34,5,'#456f7b')}
+ // hammer boomerang
+ if(state.hammer){let h=state.hammer;ctx.save();ctx.translate(h.x,h.y);ctx.rotate(h.spin);rect(-15,-6,30,12,'#d7e1e8');rect(-3,6,6,13,'#8d9baa');ctx.restore()}
+ // lightning
+ if(state.light>0){ctx.strokeStyle='#ffe66b';ctx.lineWidth=5;ctx.beginPath();ctx.arc(state.x,state.y,90,0,Math.PI*2);ctx.stroke();for(let i=0;i<9;i++){let a=i*Math.PI*2/9;ctx.beginPath();ctx.moveTo(state.x,state.y);ctx.lineTo(state.x+Math.cos(a)*135,state.y+Math.sin(a)*135);ctx.stroke()}}
+ // Thor pixel hero + cape
+ rect(state.x-13,state.y+5,26,22,'#a72f3a');rect(state.x-17,state.y-14,34,22,'#cbd4dc');rect(state.x-11,state.y-23,22,10,'#efc58e');rect(state.x-20,state.y-5,6,15,'#8b9cac');rect(state.x+14,state.y-5,6,15,'#8b9cac');rect(state.x-8,state.y+27,7,8,'#596b7c');rect(state.x+2,state.y+27,7,8,'#596b7c');
+ // HUD
+ rect(10,10,190,56,'#0b1926');text('THOR: STORMBOUND',19,31,15);text('♥ '.repeat(state.hp)+'  SCORE '+state.score,19,53,13,'#ffe28a');
+ // joystick
+ let bx=82,by=H-85;circle(bx,by,56,'rgba(190,215,230,.24)');circle(bx+state.joy.dx*32,by+state.joy.dy*32,23,'#c7d6df');
+ // action buttons
+ button(W-66,H-78,'HIT','#a64b3d');button(W-174,H-78,'HAMMER','#617fba');button(W-66,H-190,'BOLT','#b28d35');
+ if(state.gameover||state.won){rect(0,0,W,H,'rgba(0,0,0,.72)');text(state.won?'MIDGARD SAVED!':'THOR HAS FALLEN',W/2-125,H/2-12,25,'#ffe477');text('TAP TO PLAY AGAIN',W/2-92,H/2+25,15)}
+}
+function button(x,y,label,color){circle(x,y,43,color);text(label,x-(label.length*4.4),y+5,13)}
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function attack(range){let target=null,best=range;for(const e of state.enemies){let d=dist(state,e);if(d<best){best=d;target=e}}if(target){target.hp--;target.flash=.13;if(target.hp<=0){state.enemies.splice(state.enemies.indexOf(target),1);state.score+=100}}}
+function actHammer(){if(state.hammer)return;let angle=0;let near=state.enemies.slice().sort((a,b)=>dist(state,a)-dist(state,b))[0];if(near)angle=Math.atan2(near.y-state.y,near.x-state.x);state.hammer={x:state.x,y:state.y,angle,spin:0,t:0}}
+function lightning(){state.light=.28;for(let i=state.enemies.length-1;i>=0;i--){if(dist(state,state.enemies[i])<145){state.enemies.splice(i,1);state.score+=100}}}
+function pos(e){let r=canvas.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
+function pointerDown(e){e.preventDefault();canvas.setPointerCapture(e.pointerId);let p=pos(e);
+ if(state.gameover||state.won){state.gameover=false;state.won=false;state.hp=5;state.score=0;state.enemies=[];for(let i=0;i<5;i++)spawn();return}
+ if(p.x<W*.34&&p.y>H*.55){state.joy.active=true;state.joy.id=e.pointerId;joyMove(p);return}
+ if(p.x>W-115&&p.y>H-135&&p.y<H-25){attack(105);state.hit=.15;return}
+ if(p.x>W-230&&p.y>H-135&&p.y<H-25){actHammer();return}
+ if(p.x>W-115&&p.y>H-245&&p.y<H-125){lightning();return}
+}
+function joyMove(p){let dx=p.x-82,dy=p.y-(H-85),d=Math.max(1,Math.hypot(dx,dy));state.joy.dx=Math.max(-1,Math.min(1,dx/d));state.joy.dy=Math.max(-1,Math.min(1,dy/d))}
+function pointerMove(e){if(state.joy.active&&e.pointerId===state.joy.id)joyMove(pos(e))}
+function pointerUp(e){if(e.pointerId===state.joy.id){state.joy.active=false;state.joy.id=null;state.joy.dx=state.joy.dy=0}}
+canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',pointerUp);
+function update(dt){if(state.gameover||state.won)return;
+ let speed=210;state.x=Math.max(18,Math.min(W-18,state.x+state.joy.dx*speed*dt));state.y=Math.max(80,Math.min(H-18,state.y+state.joy.dy*speed*dt));
+ state.light=Math.max(0,state.light-dt);state.hit=Math.max(0,state.hit-dt);
+ if(state.hammer){let h=state.hammer;h.t+=dt;h.x+=Math.cos(h.angle)*480*dt;h.y+=Math.sin(h.angle)*480*dt;h.spin+=dt*18;if(h.t>.55||h.x<-30||h.x>W+30||h.y<-30||h.y>H+30)state.hammer=null;else for(let i=state.enemies.length-1;i>=0;i--){if(Math.hypot(state.enemies[i].x-h.x,state.enemies[i].y-h.y)<28){state.enemies.splice(i,1);state.score+=100}}}
+ for(const e of state.enemies){let dx=state.x-e.x,dy=state.y-e.y,d=Math.max(1,Math.hypot(dx,dy));e.x+=dx/d*e.speed*dt;e.y+=dy/d*e.speed*dt;e.flash=Math.max(0,e.flash-dt);if(d<27){state.hp-=1; e.x-=dx/d*45;e.y-=dy/d*45;if(state.hp<=0)state.gameover=true}}
+ state.spawn+=dt;if(state.spawn>2.5&&state.enemies.length<9){spawn();state.spawn=0}
+ if(state.score>=1500)state.won=true;
+}
+function loop(t){let dt=Math.min(.04,(t-state.last)/1000||0);state.last=t;update(dt);draw();requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
